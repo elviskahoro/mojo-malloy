@@ -25,4 +25,10 @@ uv sync
 uv run mojo build -I src service/main.mojo -o build/malloy-mojo-service
 ```
 
+### Host binary
+
+Built with `cd host && npm run package` (esbuild bundle + `@yao-pkg/pkg`, node24, linux x86_64).
+Measured: about 80 MB; a cold `compile` of `duckdb.table('information_schema.columns')` takes about 0.6 s
+including process start. It needs no Node on `PATH`.
+
 Roadmap: see the GitHub issues.
