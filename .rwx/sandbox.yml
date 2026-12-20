@@ -16,7 +16,6 @@ tasks:
       preserve-git-dir: true
       repository: https://github.com/elviskahoro/malloy-mojo.git
       ref: ${{ init.commit-sha }}
-      github-token: ${{ github['elviskahoro'].token }}
 
   - key: node
     use: code

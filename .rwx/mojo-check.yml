@@ -28,6 +28,7 @@ tasks:
       repository: https://github.com/elviskahoro/malloy-mojo.git
       ref: ${{ init.commit-sha }}
       fetch-full-depth: true
+      preserve-git-dir: true
   - key: trunk-install
     run: |
       set -euo pipefail
