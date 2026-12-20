@@ -1,5 +1,5 @@
 from std.ffi import external_call
-from malloy import Runtime
+from malloy import Runtime, StaticConnection
 
 
 def main() raises:
@@ -11,7 +11,9 @@ def main() raises:
         raise Error("unexpected sql: " + sql)
 
     # declared stub table with an aggregate
-    rt.declare_table("emails", [("message_id", "varchar"), ("direction", "varchar")])
+    var conn = StaticConnection()
+    conn.add_table("emails", [("message_id", "varchar"), ("direction", "varchar")])
+    rt.use_connection(conn)
     sql = rt.get_sql("tests/models/emails.malloy", "emails -> { group_by: direction aggregate: n }")
     if "COUNT(1)" not in sql:
         raise Error("unexpected sql: " + sql)
