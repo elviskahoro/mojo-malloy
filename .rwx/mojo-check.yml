@@ -33,6 +33,7 @@ tasks:
       fetch-full-depth: true
       preserve-git-dir: true
   - key: trunk-install
+    tool-cache: trunk-1.31.0-linux-x86_64
     run: |
       set -euo pipefail
       v="1.31.0"
@@ -59,10 +60,10 @@ tasks:
       echo "CONDA_PREFIX=$HOME/mojo-venv" >> "$RWX_ENV/CONDA_PREFIX"
       echo "MODULAR_HOME=$HOME/mojo-venv" >> "$RWX_ENV/MODULAR_HOME"
   - key: mojo-check-pr
-    tool-cache: malloy-mojo-mojo-check-mojo-check-pr
     use: [code, mojo, trunk-install]
     filter:
       - .git
+      - "!.git/index"
       - .trunk
       - "**/*.mojo"
       - .gitmodules
@@ -79,10 +80,10 @@ tasks:
       git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch -q https://github.com/elviskahoro/malloy-mojo.git "${BASE_SHA}"
       trunk check --upstream="$(git merge-base "${BASE_SHA}" HEAD)" --filter=mojo-check --ci < /dev/null
   - key: mojo-check-all
-    tool-cache: malloy-mojo-mojo-check-mojo-check-all
     use: [code, mojo, trunk-install]
     filter:
       - .git
+      - "!.git/index"
       - .trunk
       - "**/*.mojo"
       - .gitmodules
