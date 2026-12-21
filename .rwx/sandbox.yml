@@ -7,27 +7,42 @@ on:
 
 base:
   image: ubuntu:24.04
-  config: rwx/base 1.2.0
+  config: rwx/base 1.2.4
 
 tool-cache:
-  vault: mojo-monorepo-main
+  vault: mojo-monorepo-sandbox
 
 tasks:
   - key: code
-    call: git/clone 2.4.2
+    call: git/clone 2.5.0
     with:
       preserve-git-dir: true
-      repository: https://github.com/elviskahoro/malloy-mojo.git
+      repository: https://github.com/elviskahoro/mojo-monorepo.git
       ref: ${{ init.commit-sha }}
+      github-token: ${{ github.token }}
 
   - key: node
     use: code
     call: nodejs/install 1.2.1
     with:
-      node-version-file: .node-version
+      node-version-file: packages/malloy-mojo/.node-version
+    filter:
+      - packages/malloy-mojo/.node-version
 
   - key: uv-install
-    call: ${{ run.dir }}/packages/uv.yml
+    # Inline pinned uv (SEC-091 style): packages/uv.yml referenced here does
+    # not exist in this repo, so the previous call could never resolve.
+    tool-cache: malloy-mojo-sandbox-uv
+    run: |
+      case "$(uname -m)" in
+        x86_64) ua=x86_64-unknown-linux-gnu; uh=30ccbf0a66dc8727a02b0e245c583ee970bdafecf3a443c1686e1b30ec4939e8 ;;
+        aarch64) ua=aarch64-unknown-linux-gnu; uh=f71040c59798f79c44c08a7a1c1af7de95a8d334ea924b47b67ad6b9632be270 ;;
+      esac
+      curl -fsSL --retry 3 -o /tmp/uv.tgz "https://github.com/astral-sh/uv/releases/download/0.9.26/uv-$ua.tar.gz"
+      echo "$uh  /tmp/uv.tgz" | sha256sum -c -
+      mkdir -p "$HOME/.local/bin"
+      tar xzf /tmp/uv.tgz -C "$HOME/.local/bin" "uv-$ua/uv" --strip-components=1
+      echo "$HOME/.local/bin" >> "$RWX_ENV/PATH"
 
   - key: gcc
     tool-cache: malloy-mojo-sandbox-gcc
@@ -38,13 +53,21 @@ tasks:
   - key: host-deps
     tool-cache: malloy-mojo-sandbox-host-deps
     use: node
-    run: cd host && npm ci --no-fund --no-audit
+    filter:
+      - packages/malloy-mojo/host/package.json
+      - packages/malloy-mojo/host/package-lock.json
+    run: cd packages/malloy-mojo/host && npm ci --no-fund --no-audit
 
   - key: mojo-deps
     tool-cache: malloy-mojo-sandbox-mojo-deps
     use: [code, uv-install, gcc]
-    run: uv sync --frozen
+    filter:
+      - packages/malloy-mojo/pyproject.toml
+      - packages/malloy-mojo/uv.lock
+    run: cd packages/malloy-mojo && uv sync --frozen
 
   - key: sandbox
     use: [host-deps, mojo-deps]
+    runner:
+      cpus: 4
     run: rwx-sandbox
