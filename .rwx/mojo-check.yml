@@ -45,7 +45,7 @@ tasks:
       install -m 755 "$(find "$d" -type f -name trunk -perm -u+x -print -quit)" "$HOME/.local/bin/trunk"
       echo "$HOME/.local/bin" >> "$RWX_ENV/PATH"
   - key: mojo
-    tool-cache: malloy-mojo-mojo-check-mojo
+    tool-cache: mojo-nightly-venv
     cache:
       ttl: 1 day
     run: |

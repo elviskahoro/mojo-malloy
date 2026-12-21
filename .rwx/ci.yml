@@ -15,6 +15,9 @@ base:
   image: ubuntu:24.04
   config: rwx/base 1.2.0
 
+tool-cache:
+  vault: mojo-monorepo-main
+
 tasks:
   - key: code
     call: git/clone 2.4.2
@@ -32,11 +35,13 @@ tasks:
     call: ${{ run.dir }}/packages/uv.yml
 
   - key: gcc
+    tool-cache: malloy-mojo-ci-gcc
     run: |
       sudo apt-get update -qq
       sudo apt-get install -y -qq gcc
 
   - key: host-deps
+    tool-cache: malloy-mojo-ci-host-deps
     use: node
     run: cd host && npm ci --no-fund --no-audit
 
@@ -63,6 +68,7 @@ tasks:
       echo "$out" | grep -q 'FROM information_schema.columns'
 
   - key: mojo-build
+    tool-cache: malloy-mojo-ci-mojo-build
     use: [code, uv-install, gcc]
     run: |
       uv sync --frozen
@@ -72,6 +78,7 @@ tasks:
 
   # The Mojo SDK against the real host binary (no Node on PATH).
   - key: mojo-test
+    tool-cache: malloy-mojo-ci-mojo-test
     use: [host-binary, uv-install, gcc]
     run: |
       set -euo pipefail
@@ -83,6 +90,7 @@ tasks:
   # The wheel: Mojo extension + its runtime libs + the host binary. Installed into
   # a clean venv with an empty environment (no Node, no Mojo) and used from Python.
   - key: wheel
+    tool-cache: malloy-mojo-ci-wheel
     use: [host-binary, uv-install, gcc]
     run: |
       set -euo pipefail
@@ -98,6 +106,7 @@ tasks:
   # The wheel must load on a CPU without AVX-512: Modal hosts and CodSpeed's valgrind
   # raise SIGILL on it (#6). Emulate Haswell (AVX2, no AVX-512) and run the same test.
   - key: wheel-cpu
+    tool-cache: malloy-mojo-ci-wheel-cpu
     use: wheel
     run: |
       set -euo pipefail

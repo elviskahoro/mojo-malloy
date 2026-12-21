@@ -9,6 +9,9 @@ base:
   image: ubuntu:24.04
   config: rwx/base 1.2.0
 
+tool-cache:
+  vault: mojo-monorepo-main
+
 tasks:
   - key: code
     call: git/clone 2.4.2
@@ -27,15 +30,18 @@ tasks:
     call: ${{ run.dir }}/packages/uv.yml
 
   - key: gcc
+    tool-cache: malloy-mojo-sandbox-gcc
     run: |
       sudo apt-get update -qq
       sudo apt-get install -y -qq gcc
 
   - key: host-deps
+    tool-cache: malloy-mojo-sandbox-host-deps
     use: node
     run: cd host && npm ci --no-fund --no-audit
 
   - key: mojo-deps
+    tool-cache: malloy-mojo-sandbox-mojo-deps
     use: [code, uv-install, gcc]
     run: uv sync --frozen
 
