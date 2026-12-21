@@ -1,3 +1,74 @@
-source: emails is duckdb.table('emails') extend {
-  measure: n is count()
+// One row per message for the email search app (issue #282).
+//
+// `main.emails` in `mail-resend-live-enriched` can hold the same `message_id` on
+// several rows: Resend stores mail sent to our own addresses as an outbound and an
+// inbound row, and the msgvault backfill loads mail sent between our two accounts
+// once per account. Hotdata cannot create views, so every reader goes through this
+// source. It is compiled at runtime by inbox/malloy_sql.py, which holds the stub
+// schema these queries are resolved against.
+//
+// Winner per message_id: inbound first, then the earliest row, then event_id as a
+// tie-break. Rows without a message_id are kept, each on its own.
+source: all_emails is duckdb.table('emails') extend {
+  dimension:
+    msg_key is coalesce(message_id, event_id)
+    inbound_rank is pick 0 when direction = 'inbound' else 1
+}
+
+source: emails is all_emails -> {
+  select: *
+  calculate: rn is row_number() {
+    partition_by: msg_key
+    order_by: inbound_rank, created_at, event_id
+  }
+} -> {
+  where: rn = 1
+  select: *
+} extend {
+  // Inbound mail for scripts/backfill_email.py; the caller appends the filters.
+  view: lookup is {
+    where: direction = 'inbound'
+    select:
+      email_id
+      created_at
+      from_address
+      subject
+      message_id
+      body_markdown
+      body_text
+      cc_addresses
+      headers_json
+    order_by: created_at
+  }
+
+  // The 1000 newest messages, subject and body from the same stored copy. Bodies are
+  // cut to 2000 chars to bound the payload (keep >= MAX_TEXT_CHARS in
+  // inbox/email_embeddings_batch.py).
+  view: first_run is {
+    where: message_id != null
+    select:
+      message_id
+      subject
+      body_markdown is substr!(body_markdown, 1, 2000)
+      created_at
+    order_by: created_at desc
+    limit: 1000
+  }
+}
+
+// Messages with no row in `main.email_embeddings` yet. That table does not exist
+// until the first upsert, so only the embeddings job compiles this source.
+source: pending_emails is emails extend {
+  join_one: stored is duckdb.table('email_embeddings') on stored.message_id = message_id
+
+  view: pending is {
+    where: message_id != null and stored.message_id = null
+    select:
+      message_id
+      subject
+      body_markdown is substr!(body_markdown, 1, 2000)
+      created_at
+    order_by: created_at desc
+    limit: 1000
+  }
 }

@@ -1,0 +1,156 @@
+# Release pipeline (#2): on a vX.Y.Z tag push, build the host binary, the Mojo
+# service and the wheel, smoke-test them with no Node on PATH, and publish all
+# three (plus SHA-256 files) as GitHub release assets. The tag must match the
+# version in pypkg/pyproject.toml, so a release can never ship a mismatched wheel.
+# PR and CLI runs build and smoke-test only; publishing needs a tag push.
+# Publishing uses the rwx-pr-opener GitHub app token (contents: write).
+on:
+  github:
+    push:
+      if: ${{ event.git.tag != '' }}
+      init:
+        commit-sha: ${{ event.git.sha }}
+        release-tag: ${{ event.git.tag }}
+    pull_request:
+      init:
+        commit-sha: ${{ event.git.sha }}
+        release-tag: ''
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+      release-tag: ''
+
+base:
+  image: ubuntu:24.04
+  config: rwx/base 1.2.0
+
+tool-cache:
+  vault: mojo-monorepo-main
+
+tasks:
+  - key: code
+    call: git/clone 2.4.2
+    with:
+      repository: https://github.com/elviskahoro/malloy-mojo.git
+      ref: ${{ init.commit-sha }}
+
+  - key: check-tag
+    use: code
+    env:
+      TAG_IN: ${{ init.release-tag }}
+    run: |
+      set -euo pipefail
+      if [ -z "$TAG_IN" ]; then echo "no tag (PR/CLI run): build-only"; exit 0; fi
+      version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pypkg/pyproject.toml | head -1)"
+      [ "v$version" = "$TAG_IN" ] || { echo "tag $TAG_IN != pypkg version v$version" >&2; exit 1; }
+      echo "tag $TAG_IN matches pypkg version $version"
+
+  - key: node
+    use: code
+    call: nodejs/install 1.2.1
+    with:
+      node-version-file: .node-version
+
+  - key: uv-install
+    call: ${{ run.dir }}/packages/uv.yml
+
+  - key: gcc
+    tool-cache: malloy-mojo-release-gcc
+    run: |
+      sudo apt-get update -qq
+      sudo apt-get install -y -qq gcc
+
+  - key: host-deps
+    tool-cache: malloy-mojo-release-host-deps
+    use: node
+    run: cd host && npm ci --no-fund --no-audit
+
+  - key: host-binary
+    tool-cache: malloy-mojo-release-host-binary
+    use: host-deps
+    run: |
+      mkdir -p build
+      cd host && npm run package
+
+  # Standalone binary, no Node on PATH, on the model that exposed the dotted-name bug.
+  - key: host-smoke
+    use: host-binary
+    run: |
+      set -euo pipefail
+      req='{"id":1,"op":"compile","model":"source: c is duckdb.table('"'"'information_schema.columns'"'"')","query":"run: c -> {select: table_name}"}'
+
+      start=$(date +%s.%N)
+      out="$(echo "$req" | env PATH=/usr/bin:/bin ./build/malloy-host)"
+      end=$(date +%s.%N)
+      elapsed=$(awk "BEGIN{printf \"%.3f\", $end - $start}")
+      echo "$out"
+      echo "$out" | grep -q 'FROM information_schema.columns'
+      echo "cold compile (incl. process start): ${elapsed}s" > build/host-smoke.txt
+      cat build/host-smoke.txt
+
+  # Service binary: the long-lived Mojo front end over the host binary.
+  - key: mojo-build
+    tool-cache: malloy-mojo-release-mojo-build
+    use: [host-smoke, uv-install, gcc]
+    run: |
+      set -euo pipefail
+      uv sync --frozen
+      mkdir -p build dist
+      uv run mojo build -I src service/main.mojo -o build/malloy-mojo-service
+      # Service starts the host (arg) and forwards one compile request line.
+      req='{"id":1,"op":"compile","model":"source: c is duckdb.table('"'"'information_schema.columns'"'"')","query":"run: c -> {select: table_name}"}'
+      out="$(echo "$req" | env PATH=/usr/bin:/bin ./build/malloy-mojo-service ./build/malloy-host)"
+      echo "$out"
+      echo "$out" | grep -q 'FROM information_schema.columns'
+
+  # The wheel bundles the extension, its runtime libs and the host binary.
+  - key: wheel
+    tool-cache: malloy-mojo-release-wheel
+    use: [host-binary, uv-install, gcc]
+    run: |
+      set -euo pipefail
+      uv sync --frozen
+      ./scripts/build_wheel.sh
+      uv venv /tmp/clean
+      uv pip install --python /tmp/clean/bin/python dist/*.whl
+      cp tests/test_python_module.py /tmp/t.py
+      out="$(env -i PATH=/usr/bin:/bin /tmp/clean/bin/python /tmp/t.py 2>&1)"
+      echo "$out"
+      echo "$out" | grep -qx ok
+
+  # Stage assets under release names, with a SHA-256 file next to each.
+  - key: stage
+    tool-cache: malloy-mojo-release-stage
+    use: [host-smoke, mojo-build, wheel]
+    run: |
+      set -euo pipefail
+      mkdir -p dist
+      cp build/malloy-host dist/malloy-host-linux-x86_64
+      cp build/malloy-mojo-service dist/malloy-mojo-service-linux-x86_64
+      {
+        echo "malloy-host-linux-x86_64: $(stat -c%s dist/malloy-host-linux-x86_64) bytes"
+        echo "malloy-mojo-service-linux-x86_64: $(stat -c%s dist/malloy-mojo-service-linux-x86_64) bytes"
+        cat build/host-smoke.txt
+      } > dist/BUILD-INFO.txt
+      cat dist/BUILD-INFO.txt
+      cd dist
+      for f in malloy-host-linux-x86_64 malloy-mojo-service-linux-x86_64 *.whl; do
+        sha256sum "$f" > "$f.sha256"
+      done
+      ls -l
+
+  - key: publish
+    tool-cache: malloy-mojo-release-publish
+    use: stage
+    if: ${{ init.release-tag != '' }}
+    env:
+      GH_TOKEN: ${{ vaults.rwx-pr-opener.github-apps.rwx-automation-elviskahoro.token }}
+      TAG: ${{ init.release-tag }}
+    run: |
+      set -euo pipefail
+      sudo apt-get install -y -qq gh
+      R=elviskahoro/mojo-malloy
+      gh release view "$TAG" --repo "$R" >/dev/null 2>&1 \
+        || gh release create "$TAG" --repo "$R" --prerelease --title "$TAG" \
+             --notes "Host binary, Mojo service and wheel (linux x86_64), built by RWX. No Node needed on the host. Sizes and cold-compile latency: BUILD-INFO.txt."
+      gh release upload "$TAG" dist/* --clobber --repo "$R"
