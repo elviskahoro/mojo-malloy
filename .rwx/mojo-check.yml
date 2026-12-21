@@ -21,6 +21,9 @@ base:
   image: ubuntu:26.04
   config: rwx/base 1.2.2
 
+tool-cache:
+  vault: mojo-monorepo-main
+
 tasks:
   - key: code
     call: git/clone 2.4.2
@@ -42,6 +45,7 @@ tasks:
       install -m 755 "$(find "$d" -type f -name trunk -perm -u+x -print -quit)" "$HOME/.local/bin/trunk"
       echo "$HOME/.local/bin" >> "$RWX_ENV/PATH"
   - key: mojo
+    tool-cache: malloy-mojo-mojo-check-mojo
     cache:
       ttl: 1 day
     run: |
@@ -51,6 +55,7 @@ tasks:
       "$HOME/mojo-venv/bin/pip" install -q --pre mojo --index-url https://whl.modular.com/nightly/simple/ --extra-index-url https://pypi.org/simple/
       echo "$HOME/mojo-venv/bin" >> "$RWX_ENV/PATH"
   - key: mojo-check-pr
+    tool-cache: malloy-mojo-mojo-check-mojo-check-pr
     use: [code, mojo, trunk-install]
     if: ${{ init.event-type == 'pull_request' }}
     timeout: 40m
@@ -61,6 +66,7 @@ tasks:
       git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch -q https://github.com/elviskahoro/malloy-mojo.git "${BASE_SHA}"
       trunk check --upstream="$(git merge-base "${BASE_SHA}" HEAD)" --filter=mojo-check --ci < /dev/null
   - key: mojo-check-all
+    tool-cache: malloy-mojo-mojo-check-mojo-check-all
     use: [code, mojo, trunk-install]
     if: ${{ init.event-type == 'push' }}
     timeout: 60m
