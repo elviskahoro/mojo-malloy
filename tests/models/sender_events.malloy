@@ -1,0 +1,28 @@
+// Append-only sender events (`main.sender_events` in their own Hotdata database).
+// The current state is the latest row per key.
+source: sender_events is duckdb.table('sender_events') extend {
+  dimension: is_tag_event is event = 'tag_added' or event = 'tag_removed'
+
+  // A tag is on while its latest tag event for the address is `tag_added`. A tie in
+  // time counts as removed.
+  view: current_tags is {
+    where: is_tag_event
+    group_by: address, tag is value
+    aggregate:
+      last_added is max(at) { where: event = 'tag_added' }
+      last_removed is max(at) { where: event = 'tag_removed' }
+  } -> {
+    where: last_added != null and (last_removed = null or last_added > last_removed)
+    select: address, tag
+  }
+
+  // Latest value per (address, event), for single-valued events such as unsubscribed.
+  view: latest_event is {
+    where: not is_tag_event
+    select: address, event, value, at
+    calculate: rn is row_number() { partition_by: address, event; order_by: at desc }
+  } -> {
+    where: rn = 1
+    select: address, event, value, at
+  }
+}

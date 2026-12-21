@@ -10,12 +10,51 @@ def main() raises:
     if "FROM information_schema.columns" not in sql or "ORDER BY 5" not in sql:
         raise Error("unexpected sql: " + sql)
 
-    # declared stub table with an aggregate
+    # Stub schemas from linear-inbox's hotdata_client.py (_STUB_SCHEMAS).
     var conn = StaticConnection()
-    conn.add_table("emails", [("message_id", "varchar"), ("direction", "varchar")])
+    conn.add_table(
+        "emails",
+        [
+            ("event_id", "varchar"),
+            ("message_id", "varchar"),
+            ("created_at", "timestamp"),
+            ("subject", "varchar"),
+            ("direction", "varchar"),
+            ("from_address", "varchar"),
+            ("body_markdown", "varchar"),
+            ("email_id", "varchar"),
+            ("body_text", "varchar"),
+            ("cc_addresses", "varchar"),
+            ("headers_json", "varchar"),
+        ],
+    )
+    conn.add_table("email_embeddings", [("message_id", "varchar")])
+    conn.add_table(
+        "sender_events",
+        [
+            ("address", "varchar"),
+            ("event", "varchar"),
+            ("value", "varchar"),
+            ("source_issue_id", "varchar"),
+            ("at", "timestamp"),
+        ],
+    )
     rt.use_connection(conn)
-    sql = rt.get_sql("tests/models/emails.malloy", "emails -> { group_by: direction aggregate: n }")
-    if "COUNT(1)" not in sql:
+
+    # linear-inbox's real models (vendored in tests/models)
+    sql = rt.get_sql("tests/models/emails.malloy", "emails -> { select: event_id }")
+    if "ROW_NUMBER()" not in sql:
+        raise Error("unexpected sql: " + sql)
+    sql = rt.get_sql(
+        "tests/models/sender_events.malloy", "sender_events -> current_tags"
+    )
+    if "sender_events" not in sql or "last_added" not in sql:
+        raise Error("unexpected sql: " + sql)
+    sql = rt.get_sql(
+        "tests/models/sender_stats.malloy",
+        "sender_emails -> summary + {where: contains!boolean(lower(from_address), 'a@x.com')}",
+    )
+    if "recent" not in sql:
         raise Error("unexpected sql: " + sql)
 
     # errors surface as raised errors; the host survives them
@@ -30,8 +69,8 @@ def main() raises:
 
     # kill the host: the next call restarts it and re-declares the tables
     _ = external_call["kill", Int32](rt.host.pid, Int32(9))
-    sql = rt.get_sql("tests/models/emails.malloy", "emails -> { group_by: direction aggregate: n }")
-    if "COUNT(1)" not in sql:
+    sql = rt.get_sql("tests/models/emails.malloy", "emails -> { select: event_id }")
+    if "ROW_NUMBER()" not in sql:
         raise Error("not restarted: " + sql)
     rt.close()
     print("ok")

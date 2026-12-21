@@ -1,0 +1,52 @@
+// Sender statistics over the Hotdata email backup: `main.emails` of the enriched
+// database, which holds both live Resend mail and the msgvault history. `emails`
+// (emails.malloy) keeps one row per message_id. Compiled at runtime by
+// inbox/hotdata_client.py, which adds the per-sender filter.
+import "emails.malloy"
+
+source: sender_emails is emails extend {
+  dimension:
+    is_outbound is direction = 'outbound'
+    // Must match normalize_subject() in inbox/sender_stats.py (tested).
+    subject_key is lower(trim(regexp_replace!(regexp_replace!(coalesce(subject, ''), '^(\\s*(re|fwd?)\\s*:\\s*)+', '', 'i'), '[0-9]+', '#', 'g')))
+
+  measure:
+    inbound is count() { where: not is_outbound }
+    replied is count() { where: is_outbound }
+    first_seen is min(created_at)
+    last_seen is max(created_at)
+    // Inbound mail in the last RECENT_WEEKS (4) weeks.
+    recent is inbound { where: created_at > now - 28 days }
+    per_week is inbound / greatest!(seconds(first_seen to now) / 604800.0, 1.0)
+    since_last is seconds(last_seen to now)
+
+  view: summary is {
+    aggregate: inbound, replied, first_seen, last_seen, recent, per_week, since_last
+  }
+
+  // Filter with `subject_key = <normalized subject>` (see hotdata_client.py).
+  view: same_subject is {
+    where: not is_outbound
+    aggregate: n is inbound, last_seen, since_last
+  }
+
+  // Seconds between each of the latest 50 arrivals and the one before it.
+  view: gaps is {
+    where: not is_outbound
+    select: created_at
+    order_by: created_at desc
+    limit: 50
+  } -> {
+    select: created_at
+    calculate: gap is seconds(created_at to lag(created_at))
+  }
+
+  // Raw subjects (not subject_key) so filter rules can be replayed over them.
+  view: subjects is {
+    where: not is_outbound
+    group_by: subject
+    aggregate: n is inbound
+    order_by: n desc
+    limit: 200
+  }
+}
