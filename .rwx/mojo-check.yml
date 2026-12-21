@@ -42,6 +42,8 @@ tasks:
       install -m 755 "$(find "$d" -type f -name trunk -perm -u+x -print -quit)" "$HOME/.local/bin/trunk"
       echo "$HOME/.local/bin" >> "$RWX_ENV/PATH"
   - key: mojo
+    cache:
+      ttl: 1 day
     run: |
       set -euo pipefail
       sudo apt-get update -qq && sudo apt-get install -y -qq python3-venv
