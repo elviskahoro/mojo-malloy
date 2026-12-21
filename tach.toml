@@ -1,0 +1,29 @@
+source_roots = ["src", "service", "python", "pypkg"]
+exclude = ["tests/**", "host/**"]
+[[modules]]
+path = "malloy"
+depends_on = ["malloy.runtime", "malloy.connection", "malloy.version"]
+[[modules]]
+path = "malloy.connection"
+depends_on = []
+[[modules]]
+path = "malloy.json"
+depends_on = []
+[[modules]]
+path = "malloy.process"
+depends_on = []
+[[modules]]
+path = "malloy.runtime"
+depends_on = ["malloy.connection", "malloy.json", "malloy.process"]
+[[modules]]
+path = "malloy.version"
+depends_on = []
+[[modules]]
+path = "main"
+depends_on = ["malloy"]
+[[modules]]
+path = "native"
+depends_on = ["malloy"]
+[[modules]]
+path = "malloy_mojo"
+depends_on = []
