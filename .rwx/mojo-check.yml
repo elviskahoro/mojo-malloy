@@ -54,6 +54,10 @@ tasks:
       python3 -m venv "$HOME/mojo-venv"
       "$HOME/mojo-venv/bin/pip" install -q --pre mojo --index-url https://whl.modular.com/nightly/simple/ --extra-index-url https://pypi.org/simple/
       echo "$HOME/mojo-venv/bin" >> "$RWX_ENV/PATH"
+      # .trunk/trunk.yaml passes ${env.CONDA_PREFIX}/${env.MODULAR_HOME} to
+      # mojo-check; Trunk 1.31 fails on unknown env tokens, so export both.
+      echo "CONDA_PREFIX=$HOME/mojo-venv" >> "$RWX_ENV/CONDA_PREFIX"
+      echo "MODULAR_HOME=$HOME/mojo-venv" >> "$RWX_ENV/MODULAR_HOME"
   - key: mojo-check-pr
     tool-cache: malloy-mojo-mojo-check-mojo-check-pr
     use: [code, mojo, trunk-install]
